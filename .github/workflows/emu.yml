@@ -110,7 +110,7 @@ jobs:
                           "auto_route": True, "strict_route": True, "stack": "mixed"}],
             "outbounds": [{"type": "socks", "tag": "proxy", "server": host, "server_port": int(port), "version": "5"},
                           {"type": "direct", "tag": "direct"}],
-"route": {"final": "proxy", "auto_detect_interface": True}
+            "route": {"final": "proxy", "auto_detect_interface": True}
           }
           open("www/config.json", "w").write(json.dumps(cfg))
           print("config written")
