@@ -119,9 +119,10 @@ jobs:
                     "final": "remote", "strategy": "ipv4_only"},
             "inbounds": [{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"],
                           "auto_route": True, "strict_route": True, "stack": "mixed"}],
-            "outbounds": [{"type": "socks", "tag": "proxy", "server": host, "server_port": int(port), "version": "5"},
+            "outbounds": [{"type": "socks", "tag": "proxy", "server": host, "server_port": int(port), "version": "5", "network": "tcp"},
+                          {"type": "dns", "tag": "dns-out"},
                           {"type": "direct", "tag": "direct"}],
-            "route": {"final": "proxy", "auto_detect_interface": True}
+            "route": {"rules": [{"protocol": "dns", "outbound": "dns-out"}], "final": "proxy", "auto_detect_interface": True}
           }
           open("www/config.json", "w").write(json.dumps(cfg))
           print("config written")
