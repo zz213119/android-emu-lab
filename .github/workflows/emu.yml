@@ -38,6 +38,9 @@ jobs:
           sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
       - name: create avd
         run: |
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n lab -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
           avdmanager list avd
           CFG=$(find "$HOME" -path '*lab.avd/config.ini' 2>/dev/null | head -1)
@@ -70,10 +73,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -x
+          emulator -accel-check || true
+          emulator -list-avds
           nohup emulator -avd lab -port 5554 -no-window -gpu swiftshader_indirect \
             -no-snapshot -no-boot-anim -camera-back none -camera-front none \
-            -accel on -netdelay none -netspeed full > emulator.log 2>&1 &
-          adb wait-for-device
+            -accel on -netdelay none -netspeed full -verbose > emulator.log 2>&1 &
+          sleep 20
+          ps aux | grep -i emulator | grep -v grep || true
+          tail -30 emulator.log
+          timeout 180 adb wait-for-device || { echo "wait-for-device timeout"; tail -50 emulator.log; exit 1; }
           for i in $(seq 1 90); do
             B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             echo "boot check $i: $B"
