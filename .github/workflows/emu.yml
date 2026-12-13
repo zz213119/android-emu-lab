@@ -52,13 +52,24 @@ jobs:
           hw.lcd.density=420
           disk.dataPartition.size=8192M
           EOF
+      - uses: actions/cache@v4
+        id: apk-cache
+        with:
+          path: app.apk
+          key: gamebox-apk-v1
       - name: download apk
+        if: steps.apk-cache.outputs.cache-hit != 'true'
         env:
           APK_URL: ${{ secrets.APK_URL }}
         run: |
           curl -fL --retry 3 -o app.apk "$APK_URL"
           ls -l app.apk
           file app.apk
+      - uses: actions/cache/save@v4
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        with:
+          path: app.apk
+          key: gamebox-apk-v1
       - name: boot emulator, install, tunnel
         env:
           TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
