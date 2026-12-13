@@ -122,7 +122,7 @@ jobs:
             "outbounds": [{"type": "socks", "tag": "proxy", "server": host, "server_port": int(port), "version": "5", "network": "tcp"},
                           {"type": "dns", "tag": "dns-out"},
                           {"type": "direct", "tag": "direct"}],
-            "route": {"rules": [{"protocol": "dns", "outbound": "dns-out"}], "final": "proxy", "auto_detect_interface": True}
+            "route": {"rules": [{"port": 53, "outbound": "dns-out"}, {"protocol": "dns", "outbound": "dns-out"}], "final": "proxy", "auto_detect_interface": True}
           }
           open("www/config.json", "w").write(json.dumps(cfg))
           print("config written")
