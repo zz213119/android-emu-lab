@@ -105,14 +105,16 @@ jobs:
           nohup ./chisel server --host 127.0.0.1 --port 18081 --auth "lab:$TUNNEL_TOKEN" > chisel.log 2>&1 &
           sleep 2
           cat chisel.log
-          nohup ./cloudflared tunnel --url http://127.0.0.1:18081 --no-autoupdate > cloudflared.log 2>&1 &
+          nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
+            -R 80:127.0.0.1:18081 nokey@localhost.run > tunnel.log 2>&1 &
           TUNNEL=""
           for i in $(seq 1 30); do
-            TUNNEL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' cloudflared.log | head -1)
+            TUNNEL=$(grep -oE 'https://[a-z0-9.-]+\.lhr\.life' tunnel.log | head -1)
             [ -n "$TUNNEL" ] && break
             sleep 2
           done
-          cat cloudflared.log
+          cat tunnel.log
           echo "READY tunnel=$TUNNEL $(date -u +%FT%TZ)"
           python3 - "$TUNNEL" "$INSTALL" "$FOCUS" <<'PYEOF'
           import json, os, sys, urllib.request
@@ -129,6 +131,6 @@ jobs:
           while [ "$(date +%s)" -lt "$END" ]; do
             sleep 60
             echo "heartbeat $(date -u +%FT%TZ) focus: $(adb shell dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity' | head -1)"
-            tail -2 cloudflared.log
+            tail -2 tunnel.log
           done
           echo "keep-alive finished"
