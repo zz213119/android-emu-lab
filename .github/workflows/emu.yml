@@ -1,0 +1,92 @@
+name: emu
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "keep-alive minutes"
+        default: "150"
+        required: true
+permissions:
+  contents: read
+jobs:
+  emu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: enable kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: install emulator image
+        run: |
+          sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+      - name: create avd
+        run: |
+          echo no | avdmanager create avd -n lab -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
+          cat >> ~/.android/avd/lab.avd/config.ini <<'EOF'
+          hw.ramSize=4096
+          hw.lcd.width=1080
+          hw.lcd.height=2400
+          hw.lcd.density=420
+          disk.dataPartition.size=8192M
+          EOF
+      - name: download apk
+        env:
+          APK_URL: ${{ secrets.APK_URL }}
+        run: |
+          curl -fL --retry 3 -o app.apk "$APK_URL"
+          ls -l app.apk
+          file app.apk
+      - name: download bore
+        run: |
+          curl -fL -o bore.tar.gz https://github.com/ekzhang/bore/releases/download/v0.5.2/bore-v0.5.2-x86_64-unknown-linux-musl.tar.gz
+          tar xzf bore.tar.gz
+          chmod +x bore
+          ./bore --version
+      - name: boot emulator, install, tunnel
+        env:
+          TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
+          APP_PACKAGE: ${{ secrets.APP_PACKAGE }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          set -x
+          nohup emulator -avd lab -port 5554 -no-window -gpu swiftshader_indirect \
+            -no-snapshot -no-boot-anim -camera-back none -camera-front none \
+            -accel on -netdelay none -netspeed full > emulator.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 90); do
+            B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            echo "boot check $i: $B"
+            [ "$B" = "1" ] && break
+            sleep 5
+          done
+          adb shell getprop ro.build.version.release
+          adb shell getprop ro.product.cpu.abilist
+          adb install -r -g app.apk || adb install -r app.apk
+          adb shell pm list packages | grep -F "$APP_PACKAGE" || true
+          adb shell monkey -p "$APP_PACKAGE" -c android.intent.category.LAUNCHER 1 || true
+          sleep 8
+          adb shell dumpsys window windows | grep -i mCurrentFocus || true
+          nohup python3 scripts/token_proxy.py 15555 127.0.0.1 5555 > proxy.log 2>&1 &
+          sleep 2
+          cat proxy.log
+          nohup ./bore local 15555 --to bore.pub > bore.log 2>&1 &
+          sleep 5
+          cat bore.log
+          echo "READY $(date -u +%FT%TZ)"
+          END=$(( $(date +%s) + MINUTES * 60 ))
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 60
+            echo "heartbeat $(date -u +%FT%TZ) focus: $(adb shell dumpsys window windows 2>/dev/null | grep -i mCurrentFocus | head -1)"
+            tail -2 bore.log
+          done
+          echo "keep-alive finished"
