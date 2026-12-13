@@ -8,6 +8,7 @@ on:
         required: true
 permissions:
   contents: read
+  issues: write
 jobs:
   emu:
     runs-on: ubuntu-latest
@@ -66,6 +67,7 @@ jobs:
           TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
           APP_PACKAGE: ${{ secrets.APP_PACKAGE }}
           MINUTES: ${{ inputs.minutes }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -x
           nohup emulator -avd lab -port 5554 -no-window -gpu swiftshader_indirect \
@@ -80,18 +82,25 @@ jobs:
           done
           adb shell getprop ro.build.version.release
           adb shell getprop ro.product.cpu.abilist
-          adb install -r -g app.apk || adb install -r app.apk
+          INSTALL=$(adb install -r -g app.apk 2>&1 || adb install -r app.apk 2>&1)
+          echo "$INSTALL"
           adb shell pm list packages | grep -F "$APP_PACKAGE" || true
           adb shell monkey -p "$APP_PACKAGE" -c android.intent.category.LAUNCHER 1 || true
           sleep 8
-          adb shell dumpsys window windows | grep -i mCurrentFocus || true
+          FOCUS=$(adb shell dumpsys window windows | grep -i mCurrentFocus | head -1)
+          echo "$FOCUS"
           nohup python3 scripts/token_proxy.py 15555 127.0.0.1 5555 > proxy.log 2>&1 &
           sleep 2
           cat proxy.log
           nohup ./bore local 15555 --to bore.pub > bore.log 2>&1 &
           sleep 5
           cat bore.log
-          echo "READY $(date -u +%FT%TZ)"
+          PORT=$(grep -oE 'bore\.pub:[0-9]+' bore.log | head -1 | cut -d: -f2)
+          echo "READY port=$PORT $(date -u +%FT%TZ)"
+          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/issues" \
+            -d "{\"title\":\"emu ready run $GITHUB_RUN_ID\",\"body\":\"port=$PORT\\ninstall=$INSTALL\\nfocus=$FOCUS\"}" | head -c 300
+          echo
           END=$(( $(date +%s) + MINUTES * 60 ))
           while [ "$(date +%s)" -lt "$END" ]; do
             sleep 60
