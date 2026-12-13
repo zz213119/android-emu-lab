@@ -96,8 +96,30 @@ jobs:
           INSTALL=$(adb install -r -g app.apk 2>&1 || adb install -r app.apk 2>&1)
           echo "$INSTALL"
           adb shell pm list packages | grep -F "$APP_PACKAGE" || true
-          adb shell monkey -p "$APP_PACKAGE" -c android.intent.category.LAUNCHER 1 || true
-          sleep 8
+          curl -fL -o sfa.apk https://github.com/SagerNet/sing-box/releases/download/v1.11.15/SFA-1.11.15-arm64-v8a.apk
+          adb install -r -g sfa.apk
+          mkdir -p www
+          PROXY="$PROXY" python3 - <<'PYEOF'
+          import json, os
+          host, port = os.environ["PROXY"].rsplit(":", 1)
+          cfg = {
+            "log": {"level": "info"},
+            "dns": {"servers": [{"type": "https", "tag": "remote", "server": "223.5.5.5", "detour": "proxy"}],
+                    "final": "remote", "strategy": "ipv4_only"},
+            "inbounds": [{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"],
+                          "auto_route": True, "strict_route": True, "stack": "mixed"}],
+            "outbounds": [{"type": "socks", "tag": "proxy", "server": host, "server_port": int(port), "version": "5"},
+                          {"type": "direct", "tag": "direct"}],
+            "route": {"final": "proxy", "auto_detect_interface": True,
+                      "default_domain_resolver": "remote"}
+          }
+          open("www/config.json", "w").write(json.dumps(cfg))
+          print("config written")
+          PYEOF
+          nohup python3 -m http.server 8899 --directory www > http.log 2>&1 &
+          sleep 2
+          adb shell am start -a android.intent.action.VIEW -d "'sing-box://import-remote-profile?url=http%3A%2F%2F10.0.2.2%3A8899%2Fconfig.json#lab'" || true
+          sleep 5
           FOCUS=$(adb shell dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity' | head -1)
           echo "$FOCUS"
           export INSTALL FOCUS
