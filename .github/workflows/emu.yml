@@ -106,15 +106,18 @@ jobs:
           sleep 2
           cat chisel.log
           nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes \
-            -R 80:127.0.0.1:18081 nokey@localhost.run > tunnel.log 2>&1 &
+            -o ServerAliveInterval=30 -R 80:127.0.0.1:18081 serveo.net > tunnel1.log 2>&1 &
+          nohup ssh -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o ServerAliveInterval=30 -R 0:127.0.0.1:18081 a.pinggy.io > tunnel2.log 2>&1 &
           TUNNEL=""
           for i in $(seq 1 30); do
-            TUNNEL=$(grep -oE 'https://[a-z0-9.-]+\.lhr\.life' tunnel.log | head -1)
-            [ -n "$TUNNEL" ] && break
+            T1=$(grep -oE 'https://[a-z0-9.-]+\.serveo\.net' tunnel1.log | head -1)
+            T2=$(grep -oE 'https://[a-z0-9.-]+\.pinggy\.link' tunnel2.log | head -1)
+            TUNNEL="$T1 $T2"
+            [ -n "$T1" ] && [ -n "$T2" ] && break
             sleep 2
           done
-          cat tunnel.log
+          cat tunnel1.log tunnel2.log
           echo "READY tunnel=$TUNNEL $(date -u +%FT%TZ)"
           python3 - "$TUNNEL" "$INSTALL" "$FOCUS" <<'PYEOF'
           import json, os, sys, urllib.request
@@ -131,6 +134,6 @@ jobs:
           while [ "$(date +%s)" -lt "$END" ]; do
             sleep 60
             echo "heartbeat $(date -u +%FT%TZ) focus: $(adb shell dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity' | head -1)"
-            tail -2 tunnel.log
+            tail -1 tunnel1.log; tail -1 tunnel2.log
           done
           echo "keep-alive finished"
