@@ -111,8 +111,8 @@ jobs:
             -o ServerAliveInterval=30 -R 0:127.0.0.1:18081 a.pinggy.io > tunnel2.log 2>&1 &
           TUNNEL=""
           for i in $(seq 1 30); do
-            T1=$(grep -oE 'https://[a-z0-9.-]+\.serveo\.net' tunnel1.log | head -1)
-            T2=$(grep -oE 'https://[a-z0-9.-]+\.pinggy\.link' tunnel2.log | head -1)
+            T1=$(grep -oE 'https://[a-z0-9.-]+\.serveousercontent\.com' tunnel1.log | head -1)
+            T2=$(grep -oE 'https://[a-z0-9.-]+\.pinggy-free\.link' tunnel2.log | head -1)
             TUNNEL="$T1 $T2"
             [ -n "$T1" ] && [ -n "$T2" ] && break
             sleep 2
