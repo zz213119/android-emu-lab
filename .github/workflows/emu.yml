@@ -61,10 +61,11 @@ jobs:
           file app.apk
       - name: download tunnel tools
         run: |
-          curl -fL -o websocat https://github.com/vi/websocat/releases/download/v1.13.0/websocat.x86_64-unknown-linux-musl
+          curl -fL -o chisel.gz https://github.com/jpillora/chisel/releases/download/v1.10.1/chisel_1.10.1_linux_amd64.gz
+          gunzip -f chisel.gz
           curl -fL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          chmod +x websocat cloudflared
-          ./websocat --version
+          chmod +x chisel cloudflared
+          ./chisel --version
           ./cloudflared --version
       - name: boot emulator, install, tunnel
         env:
@@ -101,9 +102,9 @@ jobs:
           nohup python3 scripts/token_proxy.py 15555 127.0.0.1 5555 > proxy.log 2>&1 &
           sleep 2
           cat proxy.log
-          nohup ./websocat --binary ws-listen:127.0.0.1:18081 tcp:127.0.0.1:15555 > websocat.log 2>&1 &
+          nohup ./chisel server --host 127.0.0.1 --port 18081 --auth "lab:$TUNNEL_TOKEN" > chisel.log 2>&1 &
           sleep 2
-          cat websocat.log
+          cat chisel.log
           nohup ./cloudflared tunnel --url http://127.0.0.1:18081 --no-autoupdate > cloudflared.log 2>&1 &
           TUNNEL=""
           for i in $(seq 1 30); do
