@@ -44,8 +44,13 @@ def sh(args, timeout=120):
 
 def screenshot(name):
     subprocess.run("adb exec-out screencap -p > /tmp/shot.png", shell=True, timeout=60)
-    subprocess.run(["ffmpeg", "-y", "-i", "/tmp/shot.png", "-vf", "scale=720:-1",
-                    "-q:v", "5", "/tmp/shot.jpg"], capture_output=True, timeout=60)
+    try:
+        from PIL import Image
+        im = Image.open("/tmp/shot.png").convert("RGB")
+        im = im.resize((720, int(im.height * 720 / im.width)))
+        im.save("/tmp/shot.jpg", quality=80)
+    except Exception:
+        subprocess.run(["cp", "/tmp/shot.png", "/tmp/shot.jpg"], timeout=30)
     env = dict(os.environ, PASS=TOKEN)
     subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-salt",
                     "-in", "/tmp/shot.jpg", "-out", "/tmp/shot.enc", "-pass", "env:PASS"],
