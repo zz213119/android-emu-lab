@@ -7,7 +7,7 @@ on:
         default: "150"
         required: true
 permissions:
-  contents: read
+  contents: write
   issues: write
 jobs:
   emu:
@@ -59,14 +59,6 @@ jobs:
           curl -fL --retry 3 -o app.apk "$APK_URL"
           ls -l app.apk
           file app.apk
-      - name: download tunnel tools
-        run: |
-          curl -fL -o chisel.gz https://github.com/jpillora/chisel/releases/download/v1.10.1/chisel_1.10.1_linux_amd64.gz
-          gunzip -f chisel.gz
-          curl -fL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          chmod +x chisel cloudflared
-          ./chisel --version
-          ./cloudflared --version
       - name: boot emulator, install, tunnel
         env:
           TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
@@ -99,41 +91,5 @@ jobs:
           sleep 8
           FOCUS=$(adb shell dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity' | head -1)
           echo "$FOCUS"
-          nohup python3 scripts/token_proxy.py 15555 127.0.0.1 5555 > proxy.log 2>&1 &
-          sleep 2
-          cat proxy.log
-          nohup ./chisel server --host 127.0.0.1 --port 18081 --auth "lab:$TUNNEL_TOKEN" > chisel.log 2>&1 &
-          sleep 2
-          cat chisel.log
-          nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o ServerAliveInterval=30 -R 80:127.0.0.1:18081 serveo.net > tunnel1.log 2>&1 &
-          nohup ssh -p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o ServerAliveInterval=30 -R 0:127.0.0.1:18081 a.pinggy.io > tunnel2.log 2>&1 &
-          TUNNEL=""
-          for i in $(seq 1 30); do
-            T1=$(grep -oE 'https://[a-z0-9.-]+\.serveousercontent\.com' tunnel1.log | head -1)
-            T2=$(grep -oE 'https://[a-z0-9.-]+\.pinggy-free\.link' tunnel2.log | head -1)
-            TUNNEL="$T1 $T2"
-            [ -n "$T1" ] && [ -n "$T2" ] && break
-            sleep 2
-          done
-          cat tunnel1.log tunnel2.log
-          echo "READY tunnel=$TUNNEL $(date -u +%FT%TZ)"
-          python3 - "$TUNNEL" "$INSTALL" "$FOCUS" <<'PYEOF'
-          import json, os, sys, urllib.request
-          body = {"title": f"emu ready run {os.environ['GITHUB_RUN_ID']}",
-                  "body": f"tunnel={sys.argv[1]}\ninstall={sys.argv[2]}\nfocus={sys.argv[3]}"}
-          req = urllib.request.Request(
-              f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues",
-              data=json.dumps(body).encode(), method="POST",
-              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                       "Accept": "application/vnd.github+json"})
-          print(urllib.request.urlopen(req, timeout=30).status)
-          PYEOF
-          END=$(( $(date +%s) + MINUTES * 60 ))
-          while [ "$(date +%s)" -lt "$END" ]; do
-            sleep 60
-            echo "heartbeat $(date -u +%FT%TZ) focus: $(adb shell dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity' | head -1)"
-            tail -1 tunnel1.log; tail -1 tunnel2.log
-          done
-          echo "keep-alive finished"
+          export INSTALL FOCUS
+          python3 scripts/agent.py
