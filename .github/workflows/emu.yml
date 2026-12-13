@@ -38,7 +38,10 @@ jobs:
       - name: create avd
         run: |
           echo no | avdmanager create avd -n lab -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
-          cat >> ~/.android/avd/lab.avd/config.ini <<'EOF'
+          avdmanager list avd
+          CFG=$(find "$HOME" -path '*lab.avd/config.ini' 2>/dev/null | head -1)
+          echo "config: $CFG"
+          cat >> "$CFG" <<'EOF'
           hw.ramSize=4096
           hw.lcd.width=1080
           hw.lcd.height=2400
