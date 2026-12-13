@@ -59,12 +59,13 @@ jobs:
           curl -fL --retry 3 -o app.apk "$APK_URL"
           ls -l app.apk
           file app.apk
-      - name: download bore
+      - name: download tunnel tools
         run: |
-          curl -fL -o bore.tar.gz https://github.com/ekzhang/bore/releases/download/v0.5.2/bore-v0.5.2-x86_64-unknown-linux-musl.tar.gz
-          tar xzf bore.tar.gz
-          chmod +x bore
-          ./bore --version
+          curl -fL -o websocat https://github.com/vi/websocat/releases/download/v1.13.0/websocat.x86_64-unknown-linux-musl
+          curl -fL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x websocat cloudflared
+          ./websocat --version
+          ./cloudflared --version
       - name: boot emulator, install, tunnel
         env:
           TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
@@ -95,24 +96,38 @@ jobs:
           adb shell pm list packages | grep -F "$APP_PACKAGE" || true
           adb shell monkey -p "$APP_PACKAGE" -c android.intent.category.LAUNCHER 1 || true
           sleep 8
-          FOCUS=$(adb shell dumpsys window windows | grep -i mCurrentFocus | head -1)
+          FOCUS=$(adb shell dumpsys activity activities | grep -E 'topResumedActivity|ResumedActivity' | head -1)
           echo "$FOCUS"
           nohup python3 scripts/token_proxy.py 15555 127.0.0.1 5555 > proxy.log 2>&1 &
           sleep 2
           cat proxy.log
-          nohup ./bore local 15555 --to bore.pub > bore.log 2>&1 &
-          sleep 5
-          cat bore.log
-          PORT=$(grep -oE 'bore\.pub:[0-9]+' bore.log | head -1 | cut -d: -f2)
-          echo "READY port=$PORT $(date -u +%FT%TZ)"
-          curl -s -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/issues" \
-            -d "{\"title\":\"emu ready run $GITHUB_RUN_ID\",\"body\":\"port=$PORT\\ninstall=$INSTALL\\nfocus=$FOCUS\"}" | head -c 300
-          echo
+          nohup ./websocat --binary ws-listen:127.0.0.1:18081 tcp:127.0.0.1:15555 > websocat.log 2>&1 &
+          sleep 2
+          cat websocat.log
+          nohup ./cloudflared tunnel --url http://127.0.0.1:18081 --no-autoupdate > cloudflared.log 2>&1 &
+          TUNNEL=""
+          for i in $(seq 1 30); do
+            TUNNEL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' cloudflared.log | head -1)
+            [ -n "$TUNNEL" ] && break
+            sleep 2
+          done
+          cat cloudflared.log
+          echo "READY tunnel=$TUNNEL $(date -u +%FT%TZ)"
+          python3 - "$TUNNEL" "$INSTALL" "$FOCUS" <<'PYEOF'
+          import json, os, sys, urllib.request
+          body = {"title": f"emu ready run {os.environ['GITHUB_RUN_ID']}",
+                  "body": f"tunnel={sys.argv[1]}\ninstall={sys.argv[2]}\nfocus={sys.argv[3]}"}
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues",
+              data=json.dumps(body).encode(), method="POST",
+              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                       "Accept": "application/vnd.github+json"})
+          print(urllib.request.urlopen(req, timeout=30).status)
+          PYEOF
           END=$(( $(date +%s) + MINUTES * 60 ))
           while [ "$(date +%s)" -lt "$END" ]; do
             sleep 60
-            echo "heartbeat $(date -u +%FT%TZ) focus: $(adb shell dumpsys window windows 2>/dev/null | grep -i mCurrentFocus | head -1)"
-            tail -2 bore.log
+            echo "heartbeat $(date -u +%FT%TZ) focus: $(adb shell dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity' | head -1)"
+            tail -2 cloudflared.log
           done
           echo "keep-alive finished"
