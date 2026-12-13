@@ -63,15 +63,24 @@ jobs:
         env:
           TUNNEL_TOKEN: ${{ secrets.TUNNEL_TOKEN }}
           APP_PACKAGE: ${{ secrets.APP_PACKAGE }}
+          PROXY_CANDIDATES: ${{ secrets.PROXY_CANDIDATES }}
           MINUTES: ${{ inputs.minutes }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -x
           emulator -accel-check || true
           emulator -list-avds
+          PROXY=""
+          for p in $PROXY_CANDIDATES; do
+            CODE=$(curl -s --max-time 15 -x "socks5h://$p" https://y.4399.com/ -o /dev/null -w '%{http_code}' || echo 000)
+            echo "proxy $p -> $CODE"
+            if [ "$CODE" != "000" ]; then PROXY=$p; break; fi
+          done
+          echo "using proxy: $PROXY"
           nohup emulator -avd lab -port 5554 -no-window -gpu swiftshader_indirect \
             -no-snapshot -no-boot-anim -camera-back none -camera-front none \
-            -accel on -netdelay none -netspeed full -verbose > emulator.log 2>&1 &
+            -accel on -netdelay none -netspeed full -verbose \
+            ${PROXY:+-http-proxy socks5://$PROXY} > emulator.log 2>&1 &
           sleep 20
           ps aux | grep -i emulator | grep -v grep || true
           tail -30 emulator.log
